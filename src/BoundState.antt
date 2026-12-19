@@ -1,0 +1,84 @@
+-- BoundState.antt: Multi-key SHRINCS state store WITH explicit key_id binding.
+-- Aligned with bitcoin/bips#2407 commit 748eae4 (SHRINCS/shrincs-bip#198):
+-- remote/replicated counter records must be cryptographically bound to the
+-- SHRINCS keypair they belong to.
+--
+-- Any attempt to sync Key B's state into Key A is rejected at type-check time
+-- (see negative/Lib.antt), while valid same-key monotonic updates pass cleanly.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
+
+-- Key-bound state record: every persisted/synced counter carries its key_id.
+pub record BoundRecord : Type 0 where
+  pub key_id : ℕ
+  pub ctr : ℕ
+
+-- Local persist-before-sign update preserves key_id and increments ctr.
+pub bound_sign_step : BoundRecord → BoundRecord
+bound_sign_step s = record { key_id = s.key_id; ctr = suc s.ctr }
+
+-- Key-bound sync handler: caller MUST supply proofs that incoming.key_id matches
+-- local.key_id AND that local.ctr <= incoming.ctr.
+pub apply_bound_sync
+  : (local incoming : BoundRecord)
+  → incoming.key_id ≡ local.key_id
+  → local.ctr ≤ incoming.ctr
+  → BoundRecord
+apply_bound_sync local incoming same_key monotone =
+  record { key_id = local.key_id; ctr = incoming.ctr }
+
+-- Theorem 1: local signing preserves key_id and strictly advances ctr.
+pub bound_sign_preserves_key : (s : BoundRecord) → (bound_sign_step s).key_id ≡ s.key_id
+unfolding bound_sign_step
+bound_sign_preserves_key s = refl
+
+pub bound_sign_advances_ctr : (s : BoundRecord) → s.ctr < (bound_sign_step s).ctr
+unfolding bound_sign_step
+bound_sign_advances_ctr s = omega
+
+-- Theorem 2: any accepted bound sync preserves key_id and never rolls back ctr.
+pub bound_sync_preserves_key
+  : (local incoming : BoundRecord)
+  → (same_key : incoming.key_id ≡ local.key_id)
+  → (monotone : local.ctr ≤ incoming.ctr)
+  → (apply_bound_sync local incoming same_key monotone).key_id ≡ local.key_id
+unfolding apply_bound_sync
+bound_sync_preserves_key local incoming same_key monotone = refl
+
+pub bound_sync_no_rollback
+  : (local incoming : BoundRecord)
+  → (same_key : incoming.key_id ≡ local.key_id)
+  → (monotone : local.ctr ≤ incoming.ctr)
+  → local.ctr ≤ (apply_bound_sync local incoming same_key monotone).ctr
+unfolding apply_bound_sync
+bound_sync_no_rollback local incoming same_key monotone = omega
+
+-- Concrete two-key setup: Key A (key_id = 1) and Key B (key_id = 2).
+pub key_a_ctr5 : BoundRecord
+key_a_ctr5 = record { key_id = 1; ctr = 5 }
+
+pub key_a_ctr8 : BoundRecord
+key_a_ctr8 = record { key_id = 1; ctr = 8 }
+
+pub key_b_ctr1 : BoundRecord
+key_b_ctr1 = record { key_id = 2; ctr = 1 }
+
+pub key_b_ctr8 : BoundRecord
+key_b_ctr8 = record { key_id = 2; ctr = 8 }
+
+-- Valid same-key monotonic sync (Key A ctr=5 <- Key A ctr=8) PASSES.
+pub valid_same_key_sync : BoundRecord
+unfolding key_a_ctr5 key_a_ctr8
+valid_same_key_sync = apply_bound_sync key_a_ctr5 key_a_ctr8 refl omega
+
+pub valid_same_key_sync_ctr : valid_same_key_sync.ctr ≡ 8
+unfolding valid_same_key_sync apply_bound_sync key_a_ctr5 key_a_ctr8
+valid_same_key_sync_ctr = refl
+
+-- Impossibility theorem: Key B's key_id (2) can never equal Key A's key_id (1),
+-- so no cross-key sync proof term can ever be constructed (even when ctr 8 >= 5).
+pub cross_key_id_impossible : key_b_ctr8.key_id ≢ key_a_ctr5.key_id
+unfolding key_b_ctr8 key_a_ctr5
+cross_key_id_impossible = omega

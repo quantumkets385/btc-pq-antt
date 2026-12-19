@@ -1,0 +1,3 @@
+-- SHRINCS multi-key state sync models in AnTT (BIP-363 / bitcoin/bips#2407).
+pub mod NaiveState
+pub mod BoundState

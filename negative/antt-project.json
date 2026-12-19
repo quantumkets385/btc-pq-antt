@@ -1,0 +1,10 @@
+{
+  "name": "btcpq_reject",
+  "src": ".",
+  "mounts": {
+    "std": "../../rattle-upstream/antt/lib",
+    "native": "../../rattle-upstream/antt/lib/native",
+    "btcpq": ".."
+  },
+  "native-extensions": ["nat"]
+}

@@ -1,0 +1,16 @@
+-- Negative check: attempting to sync Key B (key_id = 2, ctr = 8) into
+-- Key A (key_id = 1, ctr = 5) MUST be rejected by `antt check` at type-check
+-- time, even though the counter alone (5 <= 8) is monotonic.
+
+from btcpq.BoundState use BoundRecord, apply_bound_sync
+from std.Path use refl
+
+key_a_local : BoundRecord
+key_a_local = record { key_id = 1; ctr = 5 }
+
+key_b_incoming : BoundRecord
+key_b_incoming = record { key_id = 2; ctr = 8 }
+
+illegal_cross_key_sync : BoundRecord
+unfolding key_a_local key_b_incoming
+illegal_cross_key_sync = apply_bound_sync key_a_local key_b_incoming refl omega

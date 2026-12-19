@@ -1,0 +1,56 @@
+-- NaiveState.antt: Multi-key SHRINCS state store WITHOUT key_id binding.
+-- Demonstrates the spec-vs-intent gap (anthropics/rattle#24) using the real
+-- BIP-363 docs/state.md cross-key overwrite defect fixed in bitcoin/bips#2407
+-- commit 748eae4 (SHRINCS/shrincs-bip#198).
+--
+-- Every theorem in this file passes `antt check` 100% green, yet an unkeyed
+-- sync from Key B (ctr = 1) still overwrites Key A (ctr = 5) and causes
+-- one-time WOTS+C leaf reuse.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from std.Path use refl, ◌≡◌
+
+-- Bare persisted/replicated state record: stores only a counter, no key_id.
+pub record BareRecord : Type 0 where
+  pub ctr : ℕ
+
+-- Local persist-before-sign update for one signer.
+pub sign_step : BareRecord → BareRecord
+sign_step s = record { ctr = suc s.ctr }
+
+-- Unkeyed sync handler: overwrites local state with any incoming bare record.
+pub apply_bare_sync : BareRecord → BareRecord → BareRecord
+apply_bare_sync local incoming = incoming
+
+-- 1) Local single-key invariant PASSES: signing always strictly advances ctr.
+pub local_sign_strictly_advances : (s : BareRecord) → s.ctr < (sign_step s).ctr
+unfolding sign_step
+local_sign_strictly_advances s = omega
+
+-- 2) Same-key monotonic sync PASSES when incoming happens to have a higher ctr.
+pub monotone_sync_preserves_bound
+  : (local incoming : BareRecord)
+  → local.ctr ≤ incoming.ctr
+  → local.ctr ≤ (apply_bare_sync local incoming).ctr
+unfolding apply_bare_sync
+monotone_sync_preserves_bound local incoming h = omega
+
+-- 3) Concrete counterexample ALSO PASSES:
+--    Key A has signed 5 times (ctr = 5); Key B has signed once (ctr = 1).
+--    Because BareRecord has no key_id, syncing Key B into Key A rolls Key A
+--    back from 5 to 1, forcing one-time hash-based leaf reuse on leaves 1..4.
+pub key_a_state : BareRecord
+key_a_state = record { ctr = 5 }
+
+pub key_b_state : BareRecord
+key_b_state = record { ctr = 1 }
+
+pub cross_key_overwrite_rolls_back
+  : (apply_bare_sync key_a_state key_b_state).ctr < key_a_state.ctr
+unfolding apply_bare_sync key_a_state key_b_state
+cross_key_overwrite_rolls_back = omega
+
+pub cross_key_overwrite_reuses_leaf_1
+  : (apply_bare_sync key_a_state key_b_state).ctr ≡ 1
+unfolding apply_bare_sync key_a_state key_b_state
+cross_key_overwrite_reuses_leaf_1 = refl
